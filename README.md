@@ -53,11 +53,12 @@ A hot key is a position on the keyboard, not a character, so it works in every k
 
 ## How it works
 
-The hot key uses `RegisterEventHotKey`, and apps are hidden and shown through `NSRunningApplication`. A few private SkyLight functions detect full-screen Spaces and hand over the menu bar. If a macOS update removes one of them, the program says so and exits.
+The hot key uses `RegisterEventHotKey`, and apps are hidden and shown through `NSRunningApplication`. A few private SkyLight functions detect full-screen Spaces and hand over the menu bar. If a macOS update removes one of them, the program says so and exits. LaunchServices calls keep the Dock icon away and are optional.
 
 Most of the code deals with these macOS quirks:
 
 - **WindowServer never hides the last ordinary app.** Something has to own the menu bar, so it first goes to an app without windows, preferably Finder. If there is none, show-desktop takes that role itself until the windows return.
+- **An ordinary app gets a Dock icon.** The Dock skips apps whose file it cannot find, so show-desktop points the path that the Dock checks first at nothing. If a macOS update changes this, an icon appears while the desktop is shown, and everything else keeps working.
 - **Windows of an inactive app come back right under the topmost window.** To restore the order, the topmost app returns first and the others follow from back to front. Apps that do not overlap return together.
 - **macOS leaves a full-screen Space only when a window on the desktop becomes key.** An invisible one-point window exists for this.
 - **Finder opens a new window if it has none and is active for less than about 0.1 s.** A very quick second press therefore waits until 150 ms have passed since the hide.
@@ -65,7 +66,6 @@ Most of the code deals with these macOS quirks:
 ## Limitations
 
 - If Finder had windows open, activating it (for example by clicking the desktop) brings them back.
-- If Finder has windows and no other ordinary app is windowless, a show-desktop icon appears in the Dock while the desktop is shown.
 - If windows of two apps were interleaved, they may come back grouped by app.
 - System dialogs, such as crash reports, cannot be hidden.
 - Three presses about 0.1 s apart in full screen can bring the windows back without returning to the full-screen Space.

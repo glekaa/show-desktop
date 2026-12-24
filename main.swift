@@ -125,7 +125,9 @@ func apps(_ option: CGWindowListOption, where matches: ([String: Any]) -> Bool =
               let frame = CGRect(dictionaryRepresentation: bounds), frame.width >= 40, frame.height >= 40,
               let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(), matches(window) else { continue }
         var index = items.firstIndex { $0.app.processIdentifier == pid }
-        if index == nil, let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy != .prohibited, !app.isHidden {
+        // `isHidden` can still be true for an app that is back already, so trust the window on screen.
+        if index == nil, let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy != .prohibited,
+           option == .optionOnScreenOnly || !app.isHidden {
             index = items.count
             items.append(Item(app: app))
         }
@@ -239,6 +241,8 @@ func hideLast(_ items: [Item]) {
     } else {
         // Nobody else is left: be that app ourselves until the windows return.
         log("standing in")
+        // The menu bar changes hands only when another app is active first.
+        if me.isActive { items.first?.app.activate() }
         app.setActivationPolicy(.regular)
         menuBarWatch = me.observe(\.ownsMenuBar) { me, _ in
             guard me.ownsMenuBar else { return }
@@ -264,6 +268,18 @@ func spaceChanged() {
         hidden = []
         hide(all, keepPrevious: true)
     }
+}
+
+/// An ordinary app gets an icon in the Dock, unless the Dock cannot find its file. It looks first at the
+/// path LaunchServices keeps for apps that were moved at launch, so point that one nowhere.
+/// Should this stop working in some macOS, the icon is back while we stand in, and nothing else changes.
+func stayOutOfDock() {
+    let library = dlopen("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/LaunchServices", RTLD_NOW)
+    guard let current = dlsym(library, "_LSGetCurrentApplicationASN"), let set = dlsym(library, "_LSSetApplicationInformationItem"),
+          let key = dlsym(library, "_kLSLaunchBeforeTranslocationLaunchBundlePathKey"),
+          let us = unsafeBitCast(current, to: (@convention(c) () -> Unmanaged<CFTypeRef>?).self)()?.takeUnretainedValue() else { return }
+    typealias SetItem = @convention(c) (Int32, CFTypeRef, CFString, CFTypeRef, OpaquePointer?) -> Int32
+    _ = unsafeBitCast(set, to: SetItem.self)(-2, us, key.load(as: CFString.self), "/nonexistent" as CFString, nil)
 }
 
 func becomeFront() {
@@ -334,7 +350,7 @@ func unhideNext() {
 // MARK: Events
 
 final class Delegate: NSObject, NSApplicationDelegate {
-    /// Our icon is in the Dock only while we stand in for the last app; a click on it brings the windows back.
+    /// If our icon shows up in the Dock after all (see stayOutOfDock), a click on it brings the windows back.
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hidden.isEmpty { bringBack() }
         return false
@@ -350,6 +366,7 @@ let app = NSApplication.shared
 let delegate = Delegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
+stayOutOfDock()
 
 let anchor = Anchor(contentRect: CGRect(x: 0, y: 0, width: 1, height: 1), styleMask: .borderless, backing: .buffered, defer: false)
 anchor.alphaValue = 0
